@@ -1,0 +1,3 @@
+import {APP_CONFIG} from "./config";
+export function freshness(date:string|null){if(!date)return {label:"Sin verificación registrada",tone:"danger"};const h=(Date.now()-new Date(date).getTime())/36e5;if(h<3)return{label:`Actualizado hace ${h<1?Math.max(1,Math.round(h*60))+" min":Math.floor(h)+" h"}`,tone:"good"};if(h<APP_CONFIG.staleWarningHours)return{label:"Información disponible",tone:"neutral"};if(h<APP_CONFIG.veryStaleHours)return{label:"Información pendiente de verificación",tone:"warn"};return{label:"Información posiblemente desactualizada",tone:"danger"}}
+export const pending=(s:string)=>["critical","high","medium"].includes(s);

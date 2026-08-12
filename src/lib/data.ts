@@ -1,0 +1,3 @@
+import {DEMO_CENTERS} from "./demo-data"; import {createClient,hasSupabase} from "./supabase/server"; import type {Center} from "@/types/database";
+export async function getCenters():Promise<Center[]>{if(!hasSupabase())return DEMO_CENTERS;const db=await createClient();const [{data,error},{data:needs}]=await Promise.all([db.from("centers_public").select("*").order("status_rank").order("last_verified_at",{ascending:false}),db.from("center_needs").select("*,category:categories(slug,name,icon)")]);if(error){console.error(error.message);return []}return (data||[]).map(c=>({...c,center_needs:(needs||[]).filter(n=>n.center_id===c.id)})) as Center[]}
+export async function getCenter(slug:string){const all=await getCenters();return all.find(c=>c.slug===slug)||null}
