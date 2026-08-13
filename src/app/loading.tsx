@@ -1,0 +1,1 @@
+export default function Loading(){return <main className="shell py-16" aria-busy="true"><div className="h-8 w-64 animate-pulse rounded bg-slate-200"/><div className="mt-6 grid gap-4 md:grid-cols-2">{[0,1,2,3].map(x=><div className="h-44 animate-pulse rounded-2xl bg-slate-100" key={x}/>)}</div></main>}

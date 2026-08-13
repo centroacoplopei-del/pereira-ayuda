@@ -1,10 +1,76 @@
-"use server";import {redirect} from "next/navigation";import {revalidatePath} from "next/cache";import {createClient,hasSupabase} from "@/lib/supabase/server";import {reportSchema,submissionSchema} from "@/lib/validation";
+"use server";
+import {redirect} from "next/navigation";
+import {updateTag} from "next/cache";
+import {createClient,hasSupabase} from "@/lib/supabase/server";
+import {requireStaff} from "@/lib/auth";
+import {clientKey,consumeRateLimit} from "@/lib/rate-limit";
+import {TRAFFIC_CONFIG} from "@/lib/config";
+import {centerCreateSchema,centerIdSchema,centerStatusSchema,needStatusSchema,reportSchema,submissionSchema} from "@/lib/validation";
+
 const value=(f:FormData,k:string)=>String(f.get(k)||"");
-export async function submitReport(_:unknown,f:FormData){if(!hasSupabase())return{ok:false,message:"Configura Supabase para enviar reportes."};const parsed=reportSchema.safeParse({center_id:value(f,"center_id")||null,report_type:value(f,"report_type"),description:value(f,"description"),reporter_name:value(f,"reporter_name")||undefined,reporter_phone:value(f,"reporter_phone")||undefined,website:value(f,"website")});if(!parsed.success)return{ok:false,message:"Revisa los campos e intenta nuevamente."};const {website,...payload}=parsed.data;void website;const db=await createClient();const{error}=await db.from("citizen_reports").insert(payload);return error?{ok:false,message:"No pudimos guardar el reporte. Intenta nuevamente."}:{ok:true,message:"Reporte recibido. Será revisado antes de modificar la información pública."}}
-export async function submitCenter(_:unknown,f:FormData){if(!hasSupabase())return{ok:false,message:"Configura Supabase para enviar propuestas."};const raw=Object.fromEntries(["name","type","address","neighborhood","location_reference","contact_name","contact_phone","needs_known","description","source","website"].map(k=>[k,value(f,k)]));const parsed=submissionSchema.safeParse(raw);if(!parsed.success)return{ok:false,message:"Revisa los campos e intenta nuevamente."};const{website,...payload}=parsed.data;void website;const db=await createClient();const{error}=await db.from("center_submissions").insert(payload);return error?{ok:false,message:"No pudimos guardar la propuesta."}:{ok:true,message:"Propuesta recibida. No será pública hasta que un administrador la verifique."}}
-export async function login(_:unknown,f:FormData){if(!hasSupabase())return{ok:false,message:"Primero configura Supabase."};const db=await createClient();const{error}=await db.auth.signInWithPassword({email:value(f,"email"),password:value(f,"password")});if(error)return{ok:false,message:"Correo o contraseña incorrectos."};redirect("/admin")}
+const publicTags=(slug?:string)=>{updateTag("centers");updateTag("needs");updateTag("public-stats");if(slug)updateTag(`center:${slug}`)};
+
+export async function submitReport(_:unknown,f:FormData){
+  if(!hasSupabase())return{ok:false,message:"Configura Supabase para enviar reportes."};
+  const parsed=reportSchema.safeParse({center_id:value(f,"center_id")||null,report_type:value(f,"report_type"),description:value(f,"description"),reporter_name:value(f,"reporter_name")||undefined,reporter_phone:value(f,"reporter_phone")||undefined,website:value(f,"website")});
+  if(!parsed.success)return{ok:false,message:"Revisa los campos e intenta nuevamente."};
+  const key=await clientKey("citizen-report");
+  if(!await consumeRateLimit("citizen-report",key,TRAFFIC_CONFIG.publicFormLimit,TRAFFIC_CONFIG.publicFormWindowSeconds))return{ok:false,message:"Recibimos varios envíos desde tu conexión. Espera unos minutos e intenta nuevamente."};
+  const{website,...payload}=parsed.data;void website;
+  const db=await createClient();
+  const{error}=await db.from("citizen_reports").insert(payload);
+  return error?{ok:false,message:"No pudimos guardar el reporte. Intenta nuevamente."}:{ok:true,message:"Reporte recibido. Será revisado antes de modificar la información pública."};
+}
+
+export async function submitCenter(_:unknown,f:FormData){
+  if(!hasSupabase())return{ok:false,message:"Configura Supabase para enviar propuestas."};
+  const raw=Object.fromEntries(["name","type","address","neighborhood","location_reference","contact_name","contact_phone","needs_known","description","source","website"].map(k=>[k,value(f,k)]));
+  const parsed=submissionSchema.safeParse(raw);
+  if(!parsed.success)return{ok:false,message:"Revisa los campos e intenta nuevamente."};
+  const key=await clientKey("center-submission");
+  if(!await consumeRateLimit("center-submission",key,3,TRAFFIC_CONFIG.publicFormWindowSeconds))return{ok:false,message:"Recibimos varias propuestas desde tu conexión. Espera unos minutos e intenta nuevamente."};
+  const{website,...payload}=parsed.data;void website;
+  const db=await createClient();
+  const{error}=await db.from("center_submissions").insert(payload);
+  return error?{ok:false,message:"No pudimos guardar la propuesta."}:{ok:true,message:"Propuesta recibida. No será pública hasta que un administrador la verifique."};
+}
+
+export async function login(_:unknown,f:FormData){
+  if(!hasSupabase())return{ok:false,message:"Primero configura Supabase."};
+  const email=value(f,"email").trim().toLowerCase();const password=value(f,"password");
+  if(email.length>254||password.length>200)return{ok:false,message:"Correo o contraseña incorrectos."};
+  const key=await clientKey(`login:${email}`);
+  if(!await consumeRateLimit("admin-login",key,TRAFFIC_CONFIG.loginLimit,TRAFFIC_CONFIG.loginWindowSeconds))return{ok:false,message:"Demasiados intentos. Espera unos minutos antes de volver a intentar."};
+  const db=await createClient();const{error}=await db.auth.signInWithPassword({email,password});
+  if(error)return{ok:false,message:"Correo o contraseña incorrectos."};
+  redirect("/admin");
+}
+
 export async function logout(){const db=await createClient();await db.auth.signOut();redirect("/")}
-export async function verifyCenter(f:FormData){const db=await createClient();const id=value(f,"id");const{data:{user}}=await db.auth.getUser();if(!user)redirect("/admin/login");await db.from("centers").update({last_verified_at:new Date().toISOString(),last_verified_by:user.id,verified:true}).eq("id",id);revalidatePath("/admin");revalidatePath("/")}
-export async function updateCenterStatus(f:FormData){const db=await createClient();const id=value(f,"id");const status=value(f,"status");const{data:{user}}=await db.auth.getUser();if(!user)redirect("/admin/login");await db.from("centers").update({status}).eq("id",id);revalidatePath("/admin");revalidatePath("/")}
-export async function updateNeedStatus(f:FormData){const db=await createClient();const{data:{user}}=await db.auth.getUser();if(!user)redirect("/admin/login");await db.from("center_needs").update({status:value(f,"status"),updated_by:user.id}).eq("id",value(f,"need_id"));revalidatePath("/admin");revalidatePath("/")}
-export async function createCenter(f:FormData){const db=await createClient();const{data:{user}}=await db.auth.getUser();if(!user)redirect("/admin/login");const name=value(f,"name").trim();const slug=value(f,"slug").trim().toLowerCase();if(name.length<3||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))return;const{data,error}=await db.from("centers").insert({name,slug,type:value(f,"type"),address:value(f,"address"),neighborhood:value(f,"neighborhood"),status:value(f,"status"),description:value(f,"description")||null,created_by:user.id,verified:false}).select("id").single();if(!error&&data)redirect(`/admin/actualizar/${data.id}`)}
+
+export async function verifyCenter(f:FormData){
+  const parsed=centerIdSchema.safeParse(value(f,"id"));if(!parsed.success)return;
+  const{db,user}=await requireStaff();
+  const{data,error}=await db.from("centers").update({last_verified_at:new Date().toISOString(),last_verified_by:user.id,verified:true}).eq("id",parsed.data).select("slug").single();
+  if(error)throw new Error("No se pudo verificar el centro.");publicTags(data.slug);
+}
+
+export async function updateCenterStatus(f:FormData){
+  const id=centerIdSchema.safeParse(value(f,"id"));const status=centerStatusSchema.safeParse(value(f,"status"));if(!id.success||!status.success)return;
+  const{db}=await requireStaff();const{data,error}=await db.from("centers").update({status:status.data}).eq("id",id.data).select("slug").single();
+  if(error)throw new Error("No se pudo actualizar el estado.");publicTags(data.slug);
+}
+
+export async function updateNeedStatus(f:FormData){
+  const id=centerIdSchema.safeParse(value(f,"need_id"));const status=needStatusSchema.safeParse(value(f,"status"));if(!id.success||!status.success)return;
+  const{db,user}=await requireStaff();const{data,error}=await db.from("center_needs").update({status:status.data,updated_by:user.id}).eq("id",id.data).select("center:centers(slug)").single();
+  if(error)throw new Error("No se pudo actualizar la necesidad.");publicTags((data.center as unknown as {slug:string}|null)?.slug);
+}
+
+export async function createCenter(f:FormData){
+  const parsed=centerCreateSchema.safeParse({name:value(f,"name"),slug:value(f,"slug"),type:value(f,"type"),address:value(f,"address"),neighborhood:value(f,"neighborhood"),status:value(f,"status"),description:value(f,"description")||undefined});
+  if(!parsed.success)return;
+  const{db,user}=await requireStaff(["admin","editor"]);
+  const{data,error}=await db.from("centers").insert({...parsed.data,description:parsed.data.description||null,created_by:user.id,verified:false}).select("id").single();
+  if(error)throw new Error("No se pudo crear el centro.");updateTag("centers");redirect(`/admin/actualizar/${data.id}`);
+}

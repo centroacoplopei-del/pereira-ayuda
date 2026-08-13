@@ -1,0 +1,25 @@
+# Checklist de lanzamiento
+
+- [ ] `npm run lint`, `npm run typecheck`, `npm test` y `npm run build` exitosos
+- [ ] Migraciones aplicadas y lista local/remota alineada
+- [ ] Advisors de seguridad y rendimiento revisados
+- [ ] RLS y pruebas negativas por rol verificadas en un proyecto de pruebas
+- [ ] `SUPABASE_SERVICE_ROLE_KEY` ausente del cliente y del bundle
+- [ ] `RATE_LIMIT_SECRET` aleatorio configurado en Vercel (Production y Preview)
+- [ ] URL y clave publicable de Supabase configuradas en Vercel
+- [ ] Site URL y redirect URLs de Supabase incluyen el dominio definitivo
+- [ ] Registro público desactivado; admin, editor y verifier creados deliberadamente
+- [ ] Protección de contraseñas filtradas activada en Supabase Auth
+- [ ] MFA habilitado para administradores si el plan/flujo lo permite
+- [ ] Datos de demostración eliminados y centros reales verificados
+- [ ] Reporte y propuesta probados; spam/honeypot/rate limit probados
+- [ ] MISS/HIT/STALE e invalidación tras edición comprobados en Preview
+- [ ] Prueba de carga ejecutada solo en local o staging
+- [ ] Panel administrativo confirma datos frescos y restricciones por rol
+- [ ] Móvil, teclado, lector de pantalla y estados vacío/error probados
+- [ ] Dominio, DNS, HTTPS/SSL, manifest y enlaces oficiales comprobados
+- [ ] CSP revisada en la consola sin bloqueos legítimos
+- [ ] Monitoreo Vercel/Supabase y responsables de guardia definidos
+- [ ] Backup/restauración revisados y exportación reciente guardada
+- [ ] Procedimiento de soft delete y recuperación documentado al equipo
+- [ ] Contacto y canal oficial alternativo visibles durante indisponibilidad
