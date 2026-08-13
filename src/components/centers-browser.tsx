@@ -1,8 +1,9 @@
 "use client";
 import {useMemo,useState} from "react";import {Search} from "lucide-react";import type {Center,CenterStatus} from "@/types/database";import {CenterCard} from "./center-card";
 const states:["all"|CenterStatus,string][]=[["all","Todos"],["critical","🔴 Crítico"],["urgent","🟠 Urgente"],["needs_support","🟡 Necesita apoyo"],["stable","🟢 Estable"]];
-export function CentersBrowser({centers,demo}:{centers:Center[];demo:boolean}){
- const[q,setQ]=useState("");const[status,setStatus]=useState<"all"|CenterStatus>("all");const[category,setCategory]=useState("all");const[only,setOnly]=useState(false);const[sort,setSort]=useState("urgency");
+export function CentersBrowser({centers,demo,initialCategory="all"}:{centers:Center[];demo:boolean;initialCategory?:string}){
+ const validCategory=initialCategory==="all"||centers.some(c=>c.center_needs.some(n=>n.category?.slug===initialCategory))?initialCategory:"all";
+ const[q,setQ]=useState("");const[status,setStatus]=useState<"all"|CenterStatus>("all");const[category,setCategory]=useState(validCategory);const[only,setOnly]=useState(false);const[sort,setSort]=useState("urgency");
  const categories=useMemo(()=>{const unique=new Map<string,{slug:string;name:string;icon:string}>();centers.forEach(c=>c.center_needs.forEach(n=>{if(n.category)unique.set(n.category.slug,n.category)}));return[...unique.values()]},[centers]);
  const shown=useMemo(()=>{const needle=q.toLowerCase().trim();const rank={critical:0,urgent:1,needs_support:2,stable:3,inactive:4};return centers.filter(c=>(status==="all"||c.status===status)&&(!needle||[c.name,c.neighborhood,c.address,...c.center_needs.map(n=>n.title),...c.center_needs.map(n=>n.category?.name||"")].join(" ").toLowerCase().includes(needle))&&(category==="all"||c.center_needs.some(n=>n.category?.slug===category))&&(!only||c.center_needs.some(n=>["critical","high","medium"].includes(n.status)))).sort((a,b)=>sort==="recent"?+new Date(b.updated_at)-+new Date(a.updated_at):sort==="neighborhood"?a.neighborhood.localeCompare(b.neighborhood):rank[a.status]-rank[b.status]||+new Date(b.updated_at)-+new Date(a.updated_at))},[centers,q,status,category,only,sort]);
  const counts=Object.fromEntries(states.slice(1).map(([s])=>[s,centers.filter(c=>c.status===s).length]));
