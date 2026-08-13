@@ -24,15 +24,22 @@ export async function submitReport(_:unknown,f:FormData){
 
 export async function submitCenter(_:unknown,f:FormData){
   if(!hasSupabase())return{ok:false,message:"Configura Supabase para enviar propuestas."};
-  const raw=Object.fromEntries(["name","type","address","neighborhood","location_reference","contact_name","contact_phone","needs_known","description","source","website"].map(k=>[k,value(f,k)]));
+  const raw=Object.fromEntries(["existing_center_id","name","type","address","neighborhood","location_reference","contact_name","contact_phone","needs_known","description","source","website"].map(k=>[k,value(f,k)||undefined]));
   const parsed=submissionSchema.safeParse(raw);
   if(!parsed.success)return{ok:false,message:"Revisa los campos e intenta nuevamente."};
   const key=await clientKey("center-submission");
   if(!await consumeRateLimit("center-submission",key,3,TRAFFIC_CONFIG.publicFormWindowSeconds))return{ok:false,message:"Recibimos varias propuestas desde tu conexión. Espera unos minutos e intenta nuevamente."};
-  const{website,...payload}=parsed.data;void website;
+  const{website,existing_center_id,...payload}=parsed.data;void website;
   const db=await createClient();
+  if(existing_center_id){
+    const{data:center}=await db.from("centers").select("id,name").eq("id",existing_center_id).eq("active",true).eq("verified",true).maybeSingle();
+    if(!center)return{ok:false,message:"No encontramos ese centro. Borra la selección e intenta registrarlo como nuevo."};
+    const description=[`Propuesta de actualización para ${center.name}.`,`Tipo: ${payload.type}.`,`Dirección: ${payload.address}. Barrio/sector: ${payload.neighborhood}.`,payload.location_reference&&`Referencia: ${payload.location_reference}.`,`Necesidades informadas: ${payload.needs_known}.`,`Detalle: ${payload.description}.`,`Fuente: ${payload.source}.`].filter(Boolean).join("\n");
+    const{error}=await db.from("citizen_reports").insert({center_id:center.id,report_type:"other",description:description.slice(0,2000),reporter_name:payload.contact_name||null,reporter_phone:payload.contact_phone||null});
+    return error?{ok:false,message:"No pudimos guardar la actualización."}:{ok:true,message:"Actualización recibida. La revisaremos antes de cambiar la información pública."};
+  }
   const{error}=await db.from("center_submissions").insert(payload);
-  return error?{ok:false,message:"No pudimos guardar la propuesta."}:{ok:true,message:"Propuesta recibida. No será pública hasta que un administrador la verifique."};
+  return error?{ok:false,message:"No pudimos guardar la propuesta."}:{ok:true,message:"Nuevo centro recibido. No será público hasta que un administrador lo verifique."};
 }
 
 export async function login(_:unknown,f:FormData){
